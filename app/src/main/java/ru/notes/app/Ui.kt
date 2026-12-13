@@ -7,7 +7,6 @@ import android.app.Activity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,11 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
@@ -36,9 +36,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -52,6 +51,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,6 +82,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -116,6 +118,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -265,7 +271,7 @@ private fun ListScreen(
     val active = notes.filter { !it.done }
     fun List<Note>.byCat() = if (catFilter.isBlank()) this else filter { it.category == catFilter }
     val tabs = listOf(
-        "Текучка" to active.byCat().filter { !it.isRecurring },
+        "Активные" to active.byCat().filter { !it.isRecurring },
         "Повторы" to active.byCat().filter { it.isRecurring },
         "Архив" to archived.byCat(),
         "Корзина" to trash,
@@ -309,9 +315,8 @@ private fun ListScreen(
                         if (pager.currentPage == 3 && trash.isNotEmpty()) {
                             TextButton(onClick = { askClearTrash = true }) { Text("Очистить") }
                         }
-                        IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Поиск") }
                         Box {
-                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Settings, "Разделы и настройки") }
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "Разделы и настройки") }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 listOf(
                                     "Календарь" to onCalendar, "Общие списки" to onShared,
@@ -343,23 +348,39 @@ private fun ListScreen(
             }
         },
     ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
         if (searching) {
             // Поиск идёт по всем заметкам, включая архив
             val found = if (query.isBlank()) emptyList() else notes.filter { it.matches(query.trim()) }
             NoteList(found, if (query.isBlank()) "Введите слово для поиска" else "Ничего не найдено",
-                Modifier.padding(pad), host, onOpen)
+                Modifier.widthIn(max = 680.dp), host, onOpen)
         } else {
-            Column(Modifier.padding(pad)) {
+            Column(Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
+                Surface(
+                    onClick = { searching = true },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Поиск по заметкам", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AssistChip(onClick = onToday, label = { Text("Сегодня") },
-                        leadingIcon = { Icon(Icons.Filled.DateRange, null, Modifier.size(18.dp)) })
-                    AssistChip(onClick = onTemplates, label = { Text("Шаблоны") })
+                    HomeShortcut("Сегодня", Icons.Filled.DateRange, onToday, Modifier.weight(1f), prominent = true)
+                    HomeShortcut("Шаблоны", Icons.Filled.Add, onTemplates, Modifier.weight(1f))
                 }
                 SegmentedTabs(
-                    tabs = tabs.map { "${it.first} (${it.second.size})" },
+                    tabs = tabs.map { it.first },
                     selected = pager.currentPage,
                     onSelect = { tabScope.launch { pager.animateScrollToPage(it) } },
                 )
@@ -391,7 +412,7 @@ private fun ListScreen(
                     } else NoteList(
                         tabs[page].second,
                         when (page) {
-                            0 -> "Заметок пока нет.\nНажмите +, чтобы добавить."
+                            0 -> if (catFilter.isBlank()) "Здесь появятся ваши заметки" else "В этой категории пока нет заметок"
                             1 -> "Здесь будут заметки с повтором: «каждый месяц», «каждый день»…\nПовтор ставится в напоминании 🔔."
                             else -> "В архиве пусто.\nСюда попадают выполненные заметки."
                         },
@@ -400,11 +421,35 @@ private fun ListScreen(
                 }
             }
         }
+        }
     }
     }
 }
 
-/** Переключатель-сегменты, как на iPhone. */
+@Composable
+private fun HomeShortcut(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    prominent: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick, modifier = modifier, shape = MaterialTheme.shapes.large,
+        color = if (prominent) colors.primaryContainer else colors.surfaceVariant,
+        contentColor = if (prominent) colors.onPrimaryContainer else colors.onSurfaceVariant,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(icon, null, Modifier.size(20.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
 @Composable
 fun SegmentedTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(
@@ -419,17 +464,19 @@ fun SegmentedTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
                 Modifier.weight(1f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (sel) MaterialTheme.colorScheme.surface else Color.Transparent)
-                    .clickable { onSelect(i) }
-                    .padding(vertical = 8.dp),
+                    .selectable(selected = sel, role = Role.Tab, onClick = { onSelect(i) })
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     t,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (sel) androidx.compose.ui.text.font.FontWeight.SemiBold
                         else androidx.compose.ui.text.font.FontWeight.Normal,
                     color = if (sel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -456,10 +503,7 @@ private fun NoteList(list: List<Note>, empty: String, modifier: Modifier, host: 
         }
         return
     }
-    BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
-        // Делим высоту экрана между заметками: пока места хватает, список виден целиком
-        val perNote = (maxHeight - 88.dp) / list.size - 64.dp
-        val maxItems = maxOf(4, (perNote / 24.dp).toInt())
+    Box(modifier.fillMaxSize().imePadding()) {
         // Перетаскивание: зажать карточку и тащить; порядок сохраняется, когда отпустили
         val listState = rememberLazyListState()
         val haptic = LocalHapticFeedback.current
@@ -476,7 +520,7 @@ private fun NoteList(list: List<Note>, empty: String, modifier: Modifier, host: 
             contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 88.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            itemsIndexed(shown, key = { _, it -> it.id }) { idx, note ->
+            items(shown, key = { it.id }) { note ->
                 val isDragged = dragging == note.id
                 val drag = if (!canDrag) Modifier else Modifier.pointerInput(note.id) {
                     detectDragGesturesAfterLongPress(
@@ -538,11 +582,130 @@ private fun NoteList(list: List<Note>, empty: String, modifier: Modifier, host: 
                         }
                     },
                 ) {
-                    NoteCard(note, Notes, Modifier, maxItems, number = idx + 1, onAdd = { adding = note.id },
-                        onDelete = { deleting = note }) { onOpen(note.id) }
+                    HomeNoteCard(
+                        note = note,
+                        onOpen = { onOpen(note.id) },
+                        onDone = { Notes.setDone(note.id, it) },
+                        onItem = { itemId, checked ->
+                            Notes.get(note.id)?.let { latest ->
+                                Notes.upsert(latest.copy(
+                                    items = latest.items.map { if (it.id == itemId) it.copy(checked = checked) else it },
+                                    updated = System.currentTimeMillis(),
+                                ))
+                            }
+                        },
+                        onAction = { if (note.done) deleting = note else adding = note.id },
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HomeNoteCard(
+    note: Note,
+    onOpen: () -> Unit,
+    onDone: (Boolean) -> Unit,
+    onItem: (Long, Boolean) -> Unit,
+    onAction: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val urgent = note.urgent && !note.done
+    val checklist = note.items.filter { it.text.isNotBlank() }
+    val completed = checklist.count { it.checked }
+    val preview = checklist.sortedWith(compareBy({ it.checked }, { !it.urgent })).take(2)
+    val reminder = note.nextRemind
+    val body = if (note.title.isBlank()) note.text.lineSequence().dropWhile { it.isBlank() }.drop(1).joinToString("\n").trim()
+        else note.text
+
+    Card(
+        onClick = onOpen, modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = colors.surface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (urgent) colors.error.copy(alpha = .55f) else colors.outlineVariant),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CircleCheck(note.done, onDone, Modifier.semantics {
+                contentDescription = if (note.done) "Вернуть заметку в работу" else "Выполнить заметку"
+            })
+            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                if (urgent) Text("Срочно", color = colors.error, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    note.displayTitle, style = MaterialTheme.typography.titleMedium.strike(note.done),
+                    color = if (urgent) colors.error else colors.onSurface,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onAction) {
+                if (note.done) Icon(Icons.Filled.Delete, "В корзину", tint = colors.onSurfaceVariant)
+                else Icon(Icons.Filled.Add, "Добавить пункт", tint = colors.primary)
+            }
+        }
+        if (body.isNotBlank()) Text(
+            body, modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 8.dp),
+            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        if (preview.isNotEmpty()) {
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant)
+            preview.forEach { item ->
+                val itemColor = if (item.urgent && !item.checked) colors.error else colors.onSurfaceVariant
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(value = item.checked, role = Role.Checkbox, onValueChange = { onItem(item.id, it) })
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (item.urgent && !item.checked) {
+                        Text("!", color = itemColor, modifier = Modifier.semantics { contentDescription = "Срочно" })
+                    } else Checkbox(checked = item.checked, onCheckedChange = null, modifier = Modifier.size(20.dp))
+                    Text(
+                        item.text, color = itemColor, style = MaterialTheme.typography.bodyMedium.strike(item.checked),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        val metadata = listOfNotNull(
+            note.category.takeIf(String::isNotBlank),
+            if (checklist.isNotEmpty()) "$completed/${checklist.size} выполнено" else null,
+            reminder?.let { "Напоминание " + formatTime(it) },
+            note.doneAt?.let { "Выполнено " + formatTime(it) },
+            if (note.attachments.isNotEmpty()) "Вложения: ${note.attachments.size}" else null,
+        )
+        if (note.attachments.any { it.isImage }) {
+            var viewing by remember { mutableStateOf<Attachment?>(null) }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                note.attachments.filter { it.isImage }.take(3).forEach { image ->
+                    Thumb(image, 56.dp) { viewing = image }
+                }
+            }
+            viewing?.let { PhotoViewer(it) { viewing = null } }
+        }
+        if (metadata.isNotEmpty()) Text(
+            metadata.joinToString(" · "), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Preview(name = "Карточка заметки", widthDp = 360, showBackground = true)
+@Preview(name = "Карточка заметки — тёмная", widthDp = 360, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HomeNoteCardPreview() {
+    NotesTheme {
+        HomeNoteCard(
+            Note(1, title = "Перед поездкой", category = "Личное", urgent = true, items = listOf(
+                CheckItem("Проверить документы", urgent = true),
+                CheckItem("Зарядить наушники", checked = true),
+            )),
+            onOpen = {}, onDone = {}, onItem = { _, _ -> }, onAction = {},
+        )
     }
 }
 
@@ -754,7 +917,8 @@ fun NoteCard(
 @Composable
 fun CircleCheck(checked: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    Box(modifier.size(48.dp).clickable { onToggle(!checked) }, contentAlignment = Alignment.Center) {
+    Box(modifier.size(48.dp).toggleable(value = checked, role = Role.Checkbox, onValueChange = onToggle),
+        contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(24.dp)
                 .clip(androidx.compose.foundation.shape.CircleShape)
@@ -857,6 +1021,8 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
     var pickedTime by remember { mutableStateOf<Long?>(null) }
     var askDelete by remember { mutableStateOf(false) }
     var attachMenu by remember { mutableStateOf(false) }
+    var voiceMenu by remember { mutableStateOf(false) }
+    var focusItem by remember { mutableStateOf<Long?>(null) }
     var viewing by remember { mutableStateOf<Attachment?>(null) } // фото на весь экран
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -908,28 +1074,14 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                             onClick = { persist(); Toast.makeText(ctx, "Сохранено", Toast.LENGTH_SHORT).show() },
                         ) { Text("Сохранить") }
                     }
-                    IconButton(onClick = {
-                        host.listen { t ->
-                            val (text, urgent) = DateParser.stripUrgent(t)
-                            voiceText = listOf(if (secret) CheckItem(text, urgent = urgent) else
-                                DateParser.item(t).let {
-                                    if (note.remindAt == null) it else
-                                        it.copy(remindAt = note.remindAt, repeat = note.repeat)
-                                })
-                        }
-                    }) { Icon(painterResource(R.drawable.ic_mic), "Надиктовать текст") }
-                    Box {
-                        IconButton(onClick = { attachMenu = true }) { Icon(painterResource(R.drawable.ic_attach), "Прикрепить") }
-                        DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                            DropdownMenuItem(text = { Text("Фото из галереи") }, onClick = { attachMenu = false; host.pickPhotos(onPicked) })
-                            DropdownMenuItem(text = { Text("Файл") }, onClick = { attachMenu = false; host.pickFiles(onPicked) })
-                        }
-                    }
-                    // Напоминание показало бы заголовок секретной заметки в уведомлении — там его нет
-                    if (!secret) IconButton(onClick = { target = 0L; pickDate = true }) { Icon(Icons.Filled.Notifications, "Напоминание") }
+                    if (!secret) TextButton(onClick = {
+                        persist()
+                        finished = true
+                        onClose()
+                    }) { Text("Готово") }
                     var exportMenu by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { exportMenu = true }) { Icon(Icons.Filled.Share, "Отправить / экспорт") }
+                        IconButton(onClick = { exportMenu = true }) { Icon(Icons.Filled.MoreVert, "Действия с заметкой") }
                         DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
                             DropdownMenuItem(text = { Text("Отправить текстом") }, onClick = {
                                 exportMenu = false; Share.send(ctx, note, secret)
@@ -956,20 +1108,97 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                 },
             )
         },
+        bottomBar = {
+            Surface(
+                modifier = Modifier.imePadding(), color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+            ) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        EditorAction("Пункт", Modifier.weight(1f), onClick = {
+                            val item = CheckItem("")
+                            note = note.copy(items = note.items + item)
+                            focusItem = item.id
+                        }) { Icon(Icons.Filled.Add, null) }
+                        Box(Modifier.weight(1f)) {
+                            EditorAction("Голос", Modifier.fillMaxWidth(), onClick = { voiceMenu = true }) {
+                                Icon(painterResource(R.drawable.ic_mic), null)
+                            }
+                            DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
+                                DropdownMenuItem(text = { Text("Надиктовать текст") }, onClick = {
+                                    voiceMenu = false
+                                    host.listen { transcript ->
+                                        val (text, urgent) = DateParser.stripUrgent(transcript)
+                                        voiceText = listOf(if (secret) CheckItem(text, urgent = urgent) else
+                                            DateParser.item(transcript).let {
+                                                if (note.remindAt == null) it else
+                                                    it.copy(remindAt = note.remindAt, repeat = note.repeat)
+                                            })
+                                    }
+                                })
+                                DropdownMenuItem(text = { Text("Надиктовать пункты") }, onClick = {
+                                    voiceMenu = false
+                                    host.listen { transcript ->
+                                        voiceItems = splitItems(transcript).map {
+                                            if (secret) {
+                                                val (text, urgent) = DateParser.stripUrgent(it)
+                                                CheckItem(text, urgent = urgent)
+                                            } else DateParser.item(it)
+                                        }
+                                    }
+                                })
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            EditorAction("Файл", Modifier.fillMaxWidth(), onClick = { attachMenu = true }) {
+                                Icon(painterResource(R.drawable.ic_attach), null)
+                            }
+                            DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                                DropdownMenuItem(text = { Text("Фото из галереи") }, onClick = {
+                                    attachMenu = false; host.pickPhotos(onPicked)
+                                })
+                                DropdownMenuItem(text = { Text("Файл") }, onClick = {
+                                    attachMenu = false; host.pickFiles(onPicked)
+                                })
+                            }
+                        }
+                        if (!secret) EditorAction("Напомнить", Modifier.weight(1f), onClick = {
+                            target = 0L
+                            pickDate = true
+                        }) { Icon(Icons.Filled.Notifications, null) }
+                    }
+                }
+            }
+        },
     ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.fillMaxSize().padding(pad).imePadding()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)
+            Modifier.widthIn(max = 680.dp).fillMaxSize()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            PlainField(note.title, { note = note.copy(title = it) }, "Заголовок", MaterialTheme.typography.displayMedium)
+            Surface(
+                modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
+                    PlainField(note.title, { note = note.copy(title = it) }, "Заголовок", MaterialTheme.typography.displayMedium)
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    PlainField(note.text, { note = note.copy(text = it) }, "Начните писать…", MaterialTheme.typography.bodyLarge)
+                }
+            }
 
             // Категория («Пароли», «Контакты», «Дом»…)
             run {
                 var catDialog by remember { mutableStateOf(false) }
-                Row(Modifier.padding(horizontal = 4.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp, start = 4.dp)) {
                     AssistChip(
                         onClick = { catDialog = true },
-                        label = { Text(if (note.category.isBlank()) "🏷 Категория…" else "🏷 ${note.category}") },
+                        label = { Text(if (note.category.isBlank()) "Категория" else note.category) },
                     )
                     // «Срочно»: красный заголовок и первое место в списке
                     AssistChip(
@@ -1021,7 +1250,7 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                         persist(); finished = true; onClose()
                     }
                 })
-                Text(if (secret) "Выполнено" else "Выполнено (в архив)")
+                Text("Выполнено", modifier = Modifier.weight(1f))
                 if (!secret) {
                     var pinned by remember { mutableStateOf(Pinned.isPinned(ctx, id)) }
                     TextButton(onClick = {
@@ -1029,7 +1258,7 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                         pinned = !pinned
                         Pinned.set(ctx, id, pinned)
                         if (pinned) host.askNotificationPermission()
-                    }) { Text(if (pinned) "📌 Открепить" else "📌 В шторку") }
+                    }) { Text(if (pinned) "Открепить" else "Закрепить") }
                 }
             }
             // Напоминание — отдельной строкой, чтобы всё поместилось на узком экране
@@ -1046,7 +1275,6 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                 }
             }
 
-            PlainField(note.text, { note = note.copy(text = it) }, "Текст заметки", MaterialTheme.typography.bodyLarge)
             if (!secret && (note.repeat != Repeat.NONE || note.series != 0L)) {
                 ReadingField(note) { note = note.copy(reading = it) }
             }
@@ -1087,7 +1315,18 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
             val hapticItems = LocalHapticFeedback.current
             val shownItems = dragOrder ?: note.items
 
+            if (shownItems.isNotEmpty()) Text(
+                "Список", modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleLarge,
+            )
             shownItems.forEachIndexed { i, item ->
+                val fieldFocus = remember(item.id) { FocusRequester() }
+                LaunchedEffect(item.id, focusItem) {
+                    if (focusItem == item.id) {
+                        fieldFocus.requestFocus()
+                        focusItem = null
+                    }
+                }
                 fun update(new: CheckItem?) {
                     val base = (dragOrder ?: note.items).toMutableList()
                         .apply { if (new == null) removeAt(i) else set(i, new) }
@@ -1104,22 +1343,32 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                         )
                 ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
-                    Text("${i + 1}.", style = MaterialTheme.typography.bodyLarge,
-                        // Тап по номеру — пометить/снять «срочно»
-                        color = if (item.urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.width(26.dp).clickable { update(item.copy(urgent = !item.urgent)) })
                     Checkbox(item.checked, { update(item.copy(checked = it)) })
                     PlainField(
                         item.text, { update(item.copy(text = it)) }, "Пункт",
                         MaterialTheme.typography.bodyLarge.strike(item.checked)
-                            .let { s -> if (item.urgent) s.copy(color = MaterialTheme.colorScheme.error) else s },
-                        Modifier.weight(1f),
+                            .let { style -> if (item.urgent) style.copy(color = MaterialTheme.colorScheme.error) else style },
+                        Modifier.weight(1f).focusRequester(fieldFocus),
                     )
-                    if (!secret) IconButton(onClick = { target = item.id; pickDate = true }) {
-                        Icon(Icons.Filled.Notifications, "Напоминание для пункта",
-                            tint = if (item.remindAt != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                    var itemMenu by remember(item.id) { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { itemMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, "Действия с пунктом", tint = if (item.urgent)
+                                MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (item.urgent) "Снять срочность" else "Пометить срочным") },
+                                onClick = { itemMenu = false; update(item.copy(urgent = !item.urgent)) },
+                            )
+                            if (!secret) DropdownMenuItem(text = { Text("Напоминание") }, onClick = {
+                                itemMenu = false; target = item.id; pickDate = true
+                            })
+                            DropdownMenuItem(text = { Text("Удалить пункт") }, onClick = {
+                                itemMenu = false; update(null)
+                            })
+                        }
                     }
-                    IconButton(onClick = { update(null) }) { Icon(Icons.Filled.Close, "Удалить пункт") }
                     // Ручка перетаскивания (жест живёт, пока палец на экране, даже если пункты меняются местами)
                     Text(
                         "≡",
@@ -1186,25 +1435,8 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                 }
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 8.dp)) {
-                TextButton(onClick = { note = note.copy(items = note.items + CheckItem("")) }) {
-                    Icon(Icons.Filled.Add, null)
-                    Text("Пункт с галочкой")
-                }
-                // «молоко, хлеб и яйца» → три пункта
-                TextButton(onClick = {
-                    host.listen { t ->
-                        voiceItems = splitItems(t).map {
-                            if (secret) { val (txt, u) = DateParser.stripUrgent(it); CheckItem(txt, urgent = u) }
-                            else DateParser.item(it)
-                        }
-                    }
-                }) {
-                    Icon(painterResource(R.drawable.ic_mic), null)
-                    Text("Надиктовать пункты")
-                }
-            }
             if (!secret) History(note, onOpen)
+        }
         }
     }
 
@@ -1287,6 +1519,28 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                 host.askNotificationPermission()
             },
         )
+    }
+}
+
+@Composable
+private fun EditorAction(
+    label: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    Surface(
+        onClick = onClick, modifier = modifier, shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.primary,
+    ) {
+        Column(
+            Modifier.heightIn(min = 52.dp).padding(horizontal = 2.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            icon()
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = TextAlign.Center)
+        }
     }
 }
 
