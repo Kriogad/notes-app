@@ -5,17 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Заметки — синхронизация</title>
 <style>
-  :root { --bg:#111318; --card:#1d2027; --field:#262a33; --text:#e8eaf0; --dim:#9aa0ad; --accent:#8ab4f8; --danger:#f28b82; }
+  :root { color-scheme: light; --bg:#f6f4ed; --card:#fffef8; --field:#e7eae1; --text:#202820; --dim:#505d54; --accent:#245a49; --on-accent:#fff; --danger:#ad312b; --border:#ccd5ca; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --bg:#171e1a; --card:#222c26; --field:#303e35; --text:#e7eee7; --dim:#bac9bf; --accent:#a8d9c3; --on-accent:#133b2f; --danger:#ffb4ab; --border:#49594e; }
+  }
   * { box-sizing: border-box; margin: 0; }
   body { background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; min-height: 100vh; }
   .wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
-  h1 { font-size: 22px; margin: 12px 0 4px; }
+  h1 { font-size: clamp(24px, 5vw, 36px); letter-spacing: -.025em; margin: 12px 0 8px; }
   .dim { color: var(--dim); }
-  .card { background: var(--card); border-radius: 14px; padding: 14px 16px; margin: 8px 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; margin: 8px 0; }
   input[type=text], input[type=password], textarea { width: 100%; background: var(--field); color: var(--text); border: none; border-radius: 10px; padding: 12px 14px; font-size: 16px; outline: none; font-family: inherit; }
   input:focus, textarea:focus { box-shadow: 0 0 0 2px var(--accent); }
   textarea { min-height: 120px; resize: vertical; }
-  button { background: var(--accent); color: #111; border: none; border-radius: 10px; padding: 12px 18px; font-size: 16px; font-weight: 600; cursor: pointer; }
+  button { background: var(--accent); color: var(--on-accent); border: none; border-radius: 10px; padding: 12px 18px; font-size: 16px; font-weight: 600; cursor: pointer; }
   button.ghost { background: var(--field); color: var(--text); font-weight: 400; }
   button.mini { padding: 6px 12px; font-size: 14px; }
   .row { display: flex; gap: 10px; align-items: center; }
@@ -26,14 +29,14 @@
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--card); padding: 10px 18px; border-radius: 10px; display: none; z-index: 5; }
   .tabs { display: flex; gap: 8px; margin: 14px 0 10px; }
   .tabs button { flex: 1; background: var(--field); color: var(--text); font-weight: 400; }
-  .tabs button.on { background: var(--accent); color: #111; font-weight: 600; }
+  .tabs button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .note { cursor: pointer; }
-  .note:hover { border: 1px solid var(--accent); }
+  .note:hover { border-color: var(--accent); }
   .note .nt { font-weight: 600; }
   .note .np { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .note.done .nt { text-decoration: line-through; color: var(--dim); }
   .chk { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; user-select: none; }
-  .chk .box { width: 20px; height: 20px; border: 2px solid var(--dim); border-radius: 6px; flex: none; display: grid; place-items: center; font-size: 13px; color: #111; }
+  .chk .box { width: 20px; height: 20px; border: 2px solid var(--dim); border-radius: 6px; flex: none; display: grid; place-items: center; font-size: 13px; color: var(--on-accent); }
   .chk.done .box { background: var(--accent); border-color: var(--accent); }
   .chk.done .txt { text-decoration: line-through; color: var(--dim); }
   .urgent { color: var(--danger); }
@@ -58,7 +61,7 @@
 
   <!-- вход по коду -->
   <div id="home">
-    <h1>📝 Заметки — синхронизация с телефоном</h1>
+    <h1>Заметки</h1>
     <p class="dim">Веб-версия приложения «Заметки». Введите код синхронизации из настроек телефона
       (Настройки → Синхронизация с компьютером) — заметки появятся здесь и будут совпадать с телефоном.</p>
     <div class="card">
@@ -74,7 +77,7 @@
   <div id="main" style="display:none">
     <div class="top">
       <div class="row">
-        <h1 class="grow" style="margin:0">📝 Мои заметки</h1>
+        <h1 class="grow" style="margin:0">Заметки</h1>
         <button class="ghost mini" id="notifyBtn" onclick="toggleNotify()" title="Уведомления о напоминаниях (вкладка должна быть открыта)">🔕</button>
         <button class="ghost mini" onclick="disconnect()">Выйти</button>
       </div>

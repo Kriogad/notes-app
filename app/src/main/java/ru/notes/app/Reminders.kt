@@ -192,7 +192,10 @@ object Reminders {
         // Повторяющийся пункт просто ждёт следующего раза.
         if (item == 0L) Notes.setDone(id, true)
         else if (r.repeat == Repeat.NONE) {
-            Notes.upsert(note.copy(items = note.items.map { if (it.id == item) it.copy(checked = true) else it }))
+            Notes.upsert(note.copy(
+                items = note.items.map { if (it.id == item) it.copy(checked = true) else it },
+                updated = System.currentTimeMillis(),
+            ))
         }
     }
 
@@ -202,6 +205,31 @@ object Reminders {
         NotificationManagerCompat.from(ctx).cancel(key(id, item).hashCode())
         setPending(ctx, key(id, item), true)
         alarm(ctx, ACTION_NAG, id, item, System.currentTimeMillis() + minutes * 60_000L)
+    }
+
+    fun completeFromToday(ctx: Context, id: Long, item: Long) {
+        val note = Notes.get(id) ?: return
+        val reminder = rems(note).find { it.item == item && !it.done } ?: return
+        if (item != 0L && reminder.repeat != Repeat.NONE) {
+            val at = reminder.at ?: return
+            ack(ctx, id, item)
+            Notes.upsert(note.withRemind(item, reminder.repeat.next(at)).copy(updated = System.currentTimeMillis()))
+        } else {
+            done(ctx, id, item)
+        }
+    }
+
+    fun postponeFromToday(ctx: Context, id: Long, item: Long) {
+        val note = Notes.get(id) ?: return
+        val reminder = rems(note).find { it.item == item && !it.done } ?: return
+        val at = reminder.at ?: return
+        if (item == 0L && note.due) {
+            snooze(ctx, id, item, 60)
+        } else {
+            cancel(ctx, id, item)
+            val now = System.currentTimeMillis()
+            Notes.upsert(note.withRemind(item, maxOf(at, now) + 3_600_000L).copy(updated = now))
+        }
     }
 
     private fun Note.withRemind(item: Long, at: Long?) =

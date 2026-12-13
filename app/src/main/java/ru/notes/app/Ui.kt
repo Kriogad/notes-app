@@ -131,6 +131,7 @@ private fun formatTime(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.system
 
 @Composable
 fun NotesApp(host: Host, openRequest: Long?, onOpenHandled: () -> Unit) {
+    val context = LocalContext.current
     val notes by Notes.notes.collectAsState()
     val vaultOpen by Vault.unlocked.collectAsState()
     var section by rememberSaveable { mutableStateOf(Section.Main) }
@@ -165,6 +166,12 @@ fun NotesApp(host: Host, openRequest: Long?, onOpenHandled: () -> Unit) {
         }
         section == Section.Settings -> SettingsScreen(host, onBack = { section = Section.Main })
         section == Section.Calendar -> CalendarScreen(host, onBack = { section = Section.Main }, onOpen = { editing = it })
+        section == Section.Today -> TodayScreen(notes, onBack = { section = Section.Main }, onOpen = { editing = it })
+        section == Section.Templates -> TemplatesScreen(onBack = { section = Section.Main }, onCreate = { template ->
+            val newId = System.currentTimeMillis()
+            Notes.upsert(NoteTemplates.fresh(template, newId))
+            editing = newId
+        })
         sharedCode != null -> SharedProjectScreen(host, sharedCode!!, onBack = { sharedCode = null })
         section == Section.Shared -> SharedScreen(host, onBack = { section = Section.Main }, onOpen = { sharedCode = it })
         secret -> VaultScreen(
@@ -182,6 +189,9 @@ fun NotesApp(host: Host, openRequest: Long?, onOpenHandled: () -> Unit) {
             notes, host,
             onOpen = { editing = it },
             onNew = { editing = System.currentTimeMillis() },
+            onVoice = { context.startActivity(android.content.Intent(context, VoiceActivity::class.java)) },
+            onToday = { section = Section.Today },
+            onTemplates = { section = Section.Templates },
             onVault = { section = Section.Vault },
             onShared = { section = Section.Shared },
             onSettings = { section = Section.Settings },
@@ -190,7 +200,7 @@ fun NotesApp(host: Host, openRequest: Long?, onOpenHandled: () -> Unit) {
     }
 }
 
-enum class Section { Main, Vault, Settings, Calendar, Shared }
+enum class Section { Main, Vault, Settings, Calendar, Shared, Today, Templates }
 
 /** Что экранам нужно от Activity. */
 interface Host {
@@ -216,12 +226,16 @@ private fun ListScreen(
     host: Host,
     onOpen: (Long) -> Unit,
     onNew: () -> Unit,
+    onVoice: () -> Unit,
+    onToday: () -> Unit,
+    onTemplates: () -> Unit,
     onVault: () -> Unit,
     onShared: () -> Unit,
     onSettings: () -> Unit,
     onCalendar: () -> Unit,
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val archived = notes.filter { it.done }.sortedByDescending { it.doneAt ?: it.updated }
     val trash by Notes.trash.collectAsState()
@@ -280,7 +294,7 @@ private fun ListScreen(
                         LaunchedEffect(Unit) { focus.requestFocus() }
                         PlainField(query, { query = it }, "Поиск", MaterialTheme.typography.titleMedium,
                             Modifier.fillMaxWidth().focusRequester(focus))
-                    }
+                    } else Text("Заметки", style = MaterialTheme.typography.displayMedium)
                 },
                 navigationIcon = {
                     if (searching) IconButton(onClick = { searching = false; query = "" }) {
@@ -296,22 +310,36 @@ private fun ListScreen(
                             TextButton(onClick = { askClearTrash = true }) { Text("Очистить") }
                         }
                         IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Поиск") }
-                        IconButton(onClick = onCalendar) { Icon(Icons.Filled.DateRange, "Календарь") }
-                        IconButton(onClick = onShared) { Text("👥") }
-                        IconButton(onClick = onVault) { Icon(Icons.Filled.Lock, "Секретные заметки") }
-                        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки и резервная копия") }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Settings, "Разделы и настройки") }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                listOf(
+                                    "Календарь" to onCalendar, "Общие списки" to onShared,
+                                    "Секретные заметки" to onVault, "Настройки" to onSettings,
+                                ).forEach { (label, action) ->
+                                    DropdownMenuItem(text = { Text(label) }, onClick = { menuOpen = false; action() })
+                                }
+                            }
+                        }
                     }
                 },
             )
         },
         floatingActionButton = {
             if (!searching && pager.currentPage <= 1) {
-                FloatingActionButton(
-                    onClick = onNew,
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) { Icon(Icons.Filled.Add, "Новая заметка") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FloatingActionButton(
+                        onClick = onVoice,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) { Icon(painterResource(R.drawable.ic_mic), "Надиктовать заметку") }
+                    androidx.compose.material3.ExtendedFloatingActionButton(
+                        onClick = onNew, icon = { Icon(Icons.Filled.Add, null) },
+                        text = { Text("Новая заметка") },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
             }
         },
     ) { pad ->
@@ -322,11 +350,14 @@ private fun ListScreen(
                 Modifier.padding(pad), host, onOpen)
         } else {
             Column(Modifier.padding(pad)) {
-                Text(
-                    "Заметки",
-                    style = MaterialTheme.typography.displayLarge,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AssistChip(onClick = onToday, label = { Text("Сегодня") },
+                        leadingIcon = { Icon(Icons.Filled.DateRange, null, Modifier.size(18.dp)) })
+                    AssistChip(onClick = onTemplates, label = { Text("Шаблоны") })
+                }
                 SegmentedTabs(
                     tabs = tabs.map { "${it.first} (${it.second.size})" },
                     selected = pager.currentPage,
@@ -748,15 +779,21 @@ private fun QuickAdd(noteId: Long, host: Host, onDismiss: () -> Unit) {
     val note = Notes.notes.collectAsState().value.find { it.id == noteId }
     if (note == null) { LaunchedEffect(Unit) { onDismiss() }; return }
     var text by remember { mutableStateOf("") }
+    var voiceDraft by remember { mutableStateOf<List<CheckItem>?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    fun add(vararg t: String) {
-        val new = t.map { it.trim() }.filter { it.isNotEmpty() }.map { DateParser.item(it) }
+    fun add(new: List<CheckItem>) {
         if (new.isEmpty()) return
         DateParser.toast(ctx, new)
         val n = Notes.get(noteId) ?: return
         val (urgent, rest) = new.partition { it.urgent }
         Notes.upsert(n.copy(items = urgent + n.items.filter { it.text.isNotBlank() } + rest))
+    }
+    voiceDraft?.let { draft ->
+        VoiceReview(draft, onDismiss = { voiceDraft = null }) {
+            add(it)
+            voiceDraft = null
+        }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -768,10 +805,13 @@ private fun QuickAdd(noteId: Long, host: Host, onDismiss: () -> Unit) {
                         value = text, onValueChange = { text = it },
                         placeholder = { Text("Новый пункт") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Sentences),
-                        keyboardActions = KeyboardActions(onDone = { add(text); text = "" }),
+                        keyboardActions = KeyboardActions(onDone = {
+                            if (text.isNotBlank()) add(listOf(DateParser.item(text.trim())))
+                            text = ""
+                        }),
                         modifier = Modifier.weight(1f).focusRequester(focus),
                     )
-                    IconButton(onClick = { host.listen { t -> add(*splitItems(t).toTypedArray()) } }) {
+                    IconButton(onClick = { host.listen { t -> voiceDraft = splitItems(t).map(DateParser::item) } }) {
                         Icon(painterResource(R.drawable.ic_mic), "Надиктовать пункты")
                     }
                 }
@@ -783,7 +823,10 @@ private fun QuickAdd(noteId: Long, host: Host, onDismiss: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { add(text); onDismiss() }) { Text("Готово") } },
+        confirmButton = { TextButton(onClick = {
+            if (text.isNotBlank()) add(listOf(DateParser.item(text.trim())))
+            onDismiss()
+        }) { Text("Готово") } },
     )
 }
 
@@ -800,6 +843,8 @@ private fun TextStyle.strike(on: Boolean) = if (on) copy(textDecoration = TextDe
 @Composable
 private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host, onClose: () -> Unit, onOpen: (Long) -> Unit) {
     var note by remember { mutableStateOf(store.get(id) ?: Note(id)) }
+    var voiceText by remember { mutableStateOf<List<CheckItem>?>(null) }
+    var voiceItems by remember { mutableStateOf<List<CheckItem>?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     // Для чего ставим напоминание: 0 — вся заметка, иначе id пункта
     var target by remember { mutableStateOf(0L) }
@@ -851,7 +896,7 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {},
+                title = { Text(if (secret) "Секретка" else "Заметка", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = { closeEditor() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
                 },
@@ -865,10 +910,12 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                     }
                     IconButton(onClick = {
                         host.listen { t ->
-                            val before = note.remindAt
-                            val (txt, urg) = DateParser.stripUrgent(t)
-                            note = DateParser.apply(note.copy(urgent = note.urgent || urg, text = if (note.text.isBlank()) txt else note.text.trimEnd() + "\n" + txt), txt)
-                            if (before == null && !secret) DateParser.toast(ctx, emptyList(), note)
+                            val (text, urgent) = DateParser.stripUrgent(t)
+                            voiceText = listOf(if (secret) CheckItem(text, urgent = urgent) else
+                                DateParser.item(t).let {
+                                    if (note.remindAt == null) it else
+                                        it.copy(remindAt = note.remindAt, repeat = note.repeat)
+                                })
                         }
                     }) { Icon(painterResource(R.drawable.ic_mic), "Надиктовать текст") }
                     Box {
@@ -893,18 +940,28 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                             DropdownMenuItem(text = { Text("Экспорт в PDF") }, onClick = {
                                 exportMenu = false; Share.exportPdf(ctx, note)
                             })
+                            if (!secret && !note.isBlank) DropdownMenuItem(
+                                text = { Text("Сохранить как шаблон") },
+                                onClick = {
+                                    exportMenu = false
+                                    NoteTemplates.save(ctx, note)
+                                    Toast.makeText(ctx, "Шаблон сохранён", Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                            DropdownMenuItem(text = { Text("Удалить заметку") }, onClick = {
+                                exportMenu = false; askDelete = true
+                            })
                         }
                     }
-                    IconButton(onClick = { askDelete = true }) { Icon(Icons.Filled.Delete, "Удалить") }
                 },
             )
         },
     ) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).imePadding()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 4.dp)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            PlainField(note.title, { note = note.copy(title = it) }, "Заголовок", MaterialTheme.typography.titleLarge)
+            PlainField(note.title, { note = note.copy(title = it) }, "Заголовок", MaterialTheme.typography.displayMedium)
 
             // Категория («Пароли», «Контакты», «Дом»…)
             run {
@@ -1129,7 +1186,7 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                 }
                 }
             }
-            Row(Modifier.padding(start = 8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 8.dp)) {
                 TextButton(onClick = { note = note.copy(items = note.items + CheckItem("")) }) {
                     Icon(Icons.Filled.Add, null)
                     Text("Пункт с галочкой")
@@ -1137,13 +1194,10 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                 // «молоко, хлеб и яйца» → три пункта
                 TextButton(onClick = {
                     host.listen { t ->
-                        val new = splitItems(t).map {
+                        voiceItems = splitItems(t).map {
                             if (secret) { val (txt, u) = DateParser.stripUrgent(it); CheckItem(txt, urgent = u) }
                             else DateParser.item(it)
                         }
-                        val (urgent, rest) = new.partition { it.urgent }
-                        note = note.copy(items = urgent + note.items.filter { it.text.isNotBlank() } + rest)
-                        DateParser.toast(ctx, new)
                     }
                 }) {
                     Icon(painterResource(R.drawable.ic_mic), null)
@@ -1151,6 +1205,26 @@ private fun EditorScreen(id: Long, store: NoteStore, secret: Boolean, host: Host
                 }
             }
             if (!secret) History(note, onOpen)
+        }
+    }
+
+    voiceText?.let { draft ->
+        VoiceReview(draft, allowReminder = !secret, onDismiss = { voiceText = null }) { confirmed ->
+            val spoken = confirmed.single()
+            note = note.copy(
+                text = listOf(note.text.trimEnd(), spoken.text).filter { it.isNotBlank() }.joinToString("\n"),
+                urgent = note.urgent || spoken.urgent,
+                remindAt = if (secret) note.remindAt else spoken.remindAt,
+                repeat = if (secret) note.repeat else spoken.repeat,
+            )
+            voiceText = null
+        }
+    }
+    voiceItems?.let { draft ->
+        VoiceReview(draft, allowReminder = !secret, onDismiss = { voiceItems = null }) { confirmed ->
+            val (urgent, rest) = confirmed.partition { it.urgent }
+            note = note.copy(items = urgent + note.items.filter { it.text.isNotBlank() } + rest)
+            voiceItems = null
         }
     }
 
@@ -1240,7 +1314,7 @@ fun PlainField(
 }
 
 @Composable
-private fun DayDialog(initial: Long?, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+internal fun DayDialog(initial: Long?, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
     val todayUtc = LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     val initialUtc = initial?.let {
         Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()

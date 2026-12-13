@@ -6,21 +6,28 @@ import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import java.util.Locale
 
 /**
- * Голос с виджета: прозрачный экран, сразу распознавание речи, сохранили — и обратно на рабочий стол.
+ * Голос с рабочего стола и главного экрана: распознавание, проверка и сохранение.
  * EXTRA_VOICE_TO — id заметки, куда добавить пункты; без него создаётся новая заметка.
  */
 class VoiceActivity : ComponentActivity() {
+    private var transcript: String? = null
     private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { save(NumberWords.convert(it)) }
-        finish()
+        val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (text.isNullOrBlank()) finish() else review(NumberWords.convert(text))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("transcript")?.let { review(it); return }
         if (savedInstanceState != null) return
         val to = intent.getLongExtra(EXTRA_VOICE_TO, -1)
         val prompt = Notes.get(to)?.let { "Добавить в «${it.displayTitle}»" } ?: "Новая заметка"
@@ -37,20 +44,43 @@ class VoiceActivity : ComponentActivity() {
         }
     }
 
-    private fun save(text: String) {
-        val note = Notes.get(intent.getLongExtra(EXTRA_VOICE_TO, -1))
-        if (note != null) {
-            val new = splitItems(text).map { DateParser.item(it) }
-            val (urgent, rest) = new.partition { it.urgent }
-            Notes.upsert(note.copy(items = urgent + note.items.filter { it.text.isNotBlank() } + rest))
-            Toast.makeText(this, "Добавлено: " + new.joinToString(", ") { it.text }, Toast.LENGTH_SHORT).show()
-            DateParser.toast(this, new)
-        } else {
-            val (t, urg) = DateParser.stripUrgent(text)
-            val n = DateParser.apply(Note(System.currentTimeMillis(), text = t.replaceFirstChar { it.uppercase() }, urgent = urg), t)
-            Notes.upsert(n)
-            Toast.makeText(this, "Заметка сохранена", Toast.LENGTH_SHORT).show()
-            DateParser.toast(this, emptyList(), n)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("transcript", transcript)
+    }
+
+    private fun review(text: String) {
+        transcript = text
+        val target = intent.getLongExtra(EXTRA_VOICE_TO, -1)
+        setContent {
+            NotesTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    val draft = remember(text) {
+                        (if (target == -1L) listOf(text) else splitItems(text)).map(DateParser::item)
+                    }
+                    VoiceReview(draft, onDismiss = ::finish) { confirmed ->
+                        if (target == -1L) {
+                            val item = confirmed.single()
+                            Notes.upsert(Note(
+                                System.currentTimeMillis(), text = item.text.replaceFirstChar { it.uppercase() },
+                                urgent = item.urgent, remindAt = item.remindAt, repeat = item.repeat,
+                            ))
+                        } else {
+                            val note = Notes.get(target)
+                            if (note != null) {
+                                val (urgent, rest) = confirmed.partition { it.urgent }
+                                Notes.upsert(note.copy(
+                                    items = urgent + note.items.filter { it.text.isNotBlank() } + rest,
+                                    updated = System.currentTimeMillis(),
+                                ))
+                            } else {
+                                Toast.makeText(this, "Заметка больше недоступна", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        finish()
+                    }
+                }
+            }
         }
     }
 }
