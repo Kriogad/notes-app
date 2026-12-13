@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -196,6 +198,7 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate, marked: Set<LocalDa
 }
 
 /** Вписать событие на выбранный день: текст (или голосом), время, повтор. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddEvent(day: LocalDate, host: Host) {
     var text by remember { mutableStateOf("") }
@@ -214,7 +217,10 @@ private fun AddEvent(day: LocalDate, host: Host) {
                 Icon(painterResource(R.drawable.ic_mic), "Надиктовать")
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             FilterChip(selected = false, onClick = { pickTime = true }, label = { Text("🕘 " + time.format(DateTimeFormatter.ofPattern("HH:mm"))) })
             listOf(Repeat.NONE to "Один раз", Repeat.YEAR to "Каждый год", Repeat.MONTH to "Каждый месяц").forEach { (r, l) ->
                 FilterChip(selected = rep == r, onClick = { rep = r }, label = { Text(l) })
